@@ -63,3 +63,26 @@ def get_schema_dict():
         schema[t.lower()] = {c[1].lower() for c in cols}
     conn.close()
     return schema        
+
+import re
+
+PROTECTED_TABLES = {"customers", "orders"}
+
+
+def import_csv(file, table_name):
+    """Load a CSV into a new table. Returns (clean_table_name, row_count)."""
+    name = re.sub(r"[^a-zA-Z0-9_]", "_", table_name.strip()).strip("_").lower()
+    if not name or name[0].isdigit():
+        name = "t_" + name
+    if name in PROTECTED_TABLES:
+        raise ValueError(f"'{name}' is a built-in table. Rename your file first.")
+
+    df = pd.read_csv(file)
+    df.columns = [re.sub(r"[^a-zA-Z0-9_]", "_", str(c).strip()).lower() for c in df.columns]
+
+    conn = get_connection(read_only=False)
+    try:
+        df.to_sql(name, conn, if_exists="replace", index=False)
+    finally:
+        conn.close()
+    return name, len(df)
