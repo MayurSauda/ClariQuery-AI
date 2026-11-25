@@ -1,0 +1,4 @@
+pandas
+sqlglot
+streamlit
+ollama
