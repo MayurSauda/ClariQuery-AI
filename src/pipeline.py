@@ -14,22 +14,19 @@ def mentions_schema(question, schema_dict):
     words = set(re.findall(r"[a-z_]+", question.lower()))
     return any(w in names or w + "s" in names for w in words)
 
-def answer_question(question, skip_clarify=False):
-    schema_text = get_schema()
-    schema_dict = get_schema_dict()
+def answer_question(question, skip_clarify=False, db_path=None):
+    schema_text = get_schema(db_path=db_path)
+    schema_dict = get_schema_dict(db_path=db_path)
 
-    # 1. Draft the SQL. Stop early only if the data clearly doesn't exist.
     sql = generate_sql(question, schema_text)
     if sql == "UNANSWERABLE" and not mentions_schema(question, schema_dict):
         return {"status": "unanswerable", "sql": sql}
 
-    # 2. Check whether the question is too vague.
     if not skip_clarify:
         check = check_question(question, schema_text)
         if check["needs_clarification"]:
             return {"status": "clarify", "message": check["question"]}
 
-    # 3. Validate, run, and retry if needed.
     problem = ""
     for attempt in range(MAX_RETRIES + 1):
         if sql == "UNANSWERABLE":
@@ -37,7 +34,7 @@ def answer_question(question, skip_clarify=False):
 
         ok, result = validate(sql, schema_dict)
         if ok:
-            df, error = run_query(result)
+            df, error = run_query(result, db_path=db_path)
             if error is None:
                 return {"status": "success", "sql": result, "table": df}
             sql, problem = result, error
