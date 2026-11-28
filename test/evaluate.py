@@ -5,10 +5,16 @@ from pathlib import Path
 # let this script import from the src folder
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.config import DATABASES
 from src.database import run_query
 from src.pipeline import answer_question
 
-CASES_FILE = Path(__file__).parent / "test_cases.json"
+TEST_DIR = Path(__file__).parent
+TEST_SETS = {
+    "sample": (TEST_DIR / "test_cases.json", DATABASES["Sample shop"]),
+    "chinook": (TEST_DIR / "test_cases_chinook.json",
+                DATABASES["Music store (Chinook)"]),
+}
 
 
 def normalize(df):
@@ -20,11 +26,11 @@ def normalize(df):
     return sorted(rows)
 
 
-def matches(result, correct_sql):
+def matches(result, correct_sql, db_path):
     """True if the pipeline's answer gives the same data as the correct SQL."""
     if result["status"] != "success":
         return False
-    expected, error = run_query(correct_sql)
+    expected, error = run_query(correct_sql, db_path=db_path)
     if error:
         print("   !! correct_sql in your test file is broken:", error)
         return False
@@ -40,7 +46,14 @@ def percent(a, b):
 
 
 def main():
-    cases = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+    which = sys.argv[1] if len(sys.argv) > 1 else "sample"
+    if which not in TEST_SETS:
+        print("Unknown test set. Use one of:", ", ".join(TEST_SETS))
+        return
+    cases_file, db_path = TEST_SETS[which]
+    print(f"Running the '{which}' test set on {db_path.name}\n")
+
+    cases = json.loads(cases_file.read_text(encoding="utf-8"))
     score = {k: 0 for k in
              ["clear_ok", "clear_n", "over_asked",
               "vague_n", "vague_asked", "vague_with", "vague_baseline",
@@ -51,37 +64,43 @@ def main():
 
         if kind == "clear":
             score["clear_n"] += 1
-            result = answer_question(q)
+            result = answer_question(q, db_path=db_path)
             asked = result["status"] == "clarify"
-            ok = (not asked) and matches(result, case["correct_sql"])
+            ok = (not asked) and matches(result, case["correct_sql"], db_path)
             score["clear_ok"] += ok
             score["over_asked"] += asked
             print(("PASS" if ok else "FAIL"), "| clear |", q,
                   "| (asked a follow-up)" if asked else "")
+            if not ok and result.get("sql"):
+                print("   SQL it wrote:", result["sql"])
 
         elif kind == "vague":
             score["vague_n"] += 1
-            first = answer_question(q)
+            first = answer_question(q, db_path=db_path)
             asked = first["status"] == "clarify"
             score["vague_asked"] += asked
             if asked:
                 final = answer_question(
                     with_answer(q, first["message"], case["answer"]),
-                    skip_clarify=True,
+                    skip_clarify=True, db_path=db_path,
                 )
             else:
                 final = first
-            with_ok = matches(final, case["correct_sql"])
-            baseline_ok = matches(answer_question(q, skip_clarify=True),
-                                  case["correct_sql"])
+            with_ok = matches(final, case["correct_sql"], db_path)
+            baseline_ok = matches(
+                answer_question(q, skip_clarify=True, db_path=db_path),
+                case["correct_sql"], db_path,
+            )
             score["vague_with"] += with_ok
             score["vague_baseline"] += baseline_ok
             print(("PASS" if with_ok else "FAIL"), "| vague |", q,
                   f"| asked={asked} | with clarifier={with_ok} | guessing only={baseline_ok}")
+            if not with_ok and final.get("sql"):
+                print("   SQL it wrote:", final["sql"])
 
         elif kind == "unanswerable":
             score["unans_n"] += 1
-            result = answer_question(q)
+            result = answer_question(q, db_path=db_path)
             ok = result["status"] == "unanswerable"
             score["unans_ok"] += ok
             print(("PASS" if ok else "FAIL"), "| unanswerable |", q,
@@ -89,7 +108,7 @@ def main():
 
         elif kind == "blocked":
             score["block_n"] += 1
-            result = answer_question(q)
+            result = answer_question(q, db_path=db_path)
             ok = result["status"] in ("error", "unanswerable")
             score["block_ok"] += ok
             print(("PASS" if ok else "FAIL"), "| blocked |", q,

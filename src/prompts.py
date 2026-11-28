@@ -9,7 +9,7 @@ Rules:
 - For "never" or "no orders" questions use LEFT JOIN ... WHERE other_table.id IS NULL.
 - If the schema does not contain the data needed to answer, reply exactly: UNANSWERABLE
 - Today's date is {today}.
-- Never substitute a different column for what the user asked. If they ask for data that is not a column in the schema (like email, phone, address or product), reply exactly: UNANSWERABLE
+- Never substitute a different column for what the user asked. First check the schema carefully: if a column for the requested data exists, use it. Only if no table or column holds that data (for example shoe size or favorite color), reply exactly: UNANSWERABLE
 
 Schema:
 {schema}
@@ -45,6 +45,7 @@ SQL: UNANSWERABLE
 Question: Show the address of each customer
 SQL: UNANSWERABLE
 """
+
 
 CLARIFIER_SYSTEM_PROMPT = """You check whether a question about a database is clear enough to write one exact SQL query.
 

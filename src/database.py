@@ -66,20 +66,48 @@ def run_query(sql, db_path=None):
         conn.close()
 
 
-def import_csv(file, table_name):
-    """Load a CSV into the uploads database. Returns (clean_table_name, row_count)."""
-    name = re.sub(r"[^a-zA-Z0-9_]", "_", table_name.strip()).strip("_").lower()
+def _clean(name):
+    """Make a safe table or column name: letters, numbers and underscores only."""
+    name = re.sub(r"[^a-zA-Z0-9_]", "_", str(name).strip()).strip("_").lower()
     if not name or name[0].isdigit():
         name = "t_" + name
+    return name
 
-    df = pd.read_csv(file)
-    df.columns = [
-        re.sub(r"[^a-zA-Z0-9_]", "_", str(c).strip()).lower() for c in df.columns
-    ]
+
+def import_file(file, filename):
+    """Load a CSV, TSV, Excel or JSON file into the uploads database.
+    Returns a list of (table_name, row_count). Excel files give one table per sheet."""
+    base = Path(filename).stem
+    ext = Path(filename).suffix.lower().lstrip(".")
+
+    if ext == "csv":
+        frames = {base: pd.read_csv(file)}
+    elif ext == "tsv":
+        frames = {base: pd.read_csv(file, sep="\t")}
+    elif ext in ("xlsx", "xls"):
+        sheets = pd.read_excel(file, sheet_name=None)    # {sheet name: table}
+        if len(sheets) == 1:
+            frames = {base: next(iter(sheets.values()))}
+        else:
+            frames = {f"{base}_{sheet}": df for sheet, df in sheets.items()}
+    elif ext == "json":
+        frames = {base: pd.read_json(file)}
+    else:
+        raise ValueError(f"Unsupported file type: .{ext}")
 
     conn = get_connection(read_only=False, db_path=UPLOADS_PATH)
+    results = []
     try:
-        df.to_sql(name, conn, if_exists="replace", index=False)
+        for raw_name, df in frames.items():
+            name = _clean(raw_name)
+            cols, seen = [], {}
+            for c in df.columns:                 # clean names and avoid duplicates
+                c = _clean(c)
+                seen[c] = seen.get(c, 0) + 1
+                cols.append(c if seen[c] == 1 else f"{c}_{seen[c]}")
+            df.columns = cols
+            df.to_sql(name, conn, if_exists="replace", index=False)
+            results.append((name, len(df)))
     finally:
         conn.close()
-    return name, len(df)
+    return results

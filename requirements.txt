@@ -2,3 +2,5 @@ pandas
 sqlglot
 streamlit
 ollama
+openpyxl
+xlrd

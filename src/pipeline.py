@@ -3,6 +3,8 @@ from src.clarifier import check_question
 from src.database import get_schema, get_schema_dict, run_query
 from src.sql_generator import generate_sql
 from src.validator import validate
+import sqlglot
+from sqlglot import exp
 
 MAX_RETRIES = 2
 
@@ -13,6 +15,19 @@ def mentions_schema(question, schema_dict):
         names |= cols
     words = set(re.findall(r"[a-z_]+", question.lower()))
     return any(w in names or w + "s" in names for w in words)
+
+def missing_mentioned_tables(question, sql, schema_dict):
+    """Tables named in the question that the SQL never uses."""
+    try:
+        tree = sqlglot.parse_one(sql, read="sqlite")
+    except Exception:
+        return []
+    used = {t.name.lower() for t in tree.find_all(exp.Table)}
+    words = set(re.findall(r"[a-z]+", question.lower()))
+    return [
+        table for table in schema_dict
+        if (table in words or table + "s" in words) and table not in used
+    ]
 
 def answer_question(question, skip_clarify=False, db_path=None):
     schema_text = get_schema(db_path=db_path)
