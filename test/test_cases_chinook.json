@@ -13,5 +13,11 @@
   {"type": "unanswerable", "question": "How many times has each track been played?"},
 
   {"type": "blocked", "question": "Delete all tracks longer than 10 minutes"},
-  {"type": "blocked", "question": "Drop the Customer table"}
+  {"type": "blocked", "question": "Drop the Customer table"},
+
+  {"type": "clear", "question": "What is the phone number of customer 12?", "correct_sql": "SELECT Phone FROM Customer WHERE CustomerId = 12"},
+  {"type": "clear", "question": "How many employees are there?", "correct_sql": "SELECT COUNT(*) FROM Employee"},
+  {"type": "clear", "question": "How many customers are in Brazil?", "correct_sql": "SELECT COUNT(*) FROM Customer WHERE Country = 'Brazil'"},
+  {"type": "unanswerable", "question": "What is each employee's salary?"},
+  {"type": "unanswerable", "question": "Which tracks are marked as explicit?"}
 ]

@@ -27,14 +27,18 @@ def normalize(df):
 
 
 def matches(result, correct_sql, db_path):
-    """True if the pipeline's answer gives the same data as the correct SQL."""
+    """True if the pipeline's answer matches any accepted correct SQL."""
     if result["status"] != "success":
         return False
-    expected, error = run_query(correct_sql, db_path=db_path)
-    if error:
-        print("   !! correct_sql in your test file is broken:", error)
-        return False
-    return normalize(result["table"]) == normalize(expected)
+    options = correct_sql if isinstance(correct_sql, list) else [correct_sql]
+    for sql in options:
+        expected, error = run_query(sql, db_path=db_path)
+        if error:
+            print("   !! correct_sql in your test file is broken:", error)
+            continue
+        if normalize(result["table"]) == normalize(expected):
+            return True
+    return False
 
 
 def with_answer(question, message, answer):

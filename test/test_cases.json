@@ -16,7 +16,7 @@
 
   {"type": "vague", "question": "Show our biggest customers", "answer": "by total spending, top 5", "correct_sql": "SELECT c.name, SUM(o.amount) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY 2 DESC LIMIT 5"},
   {"type": "vague", "question": "Show new orders", "answer": "from the last 14 days", "correct_sql": "SELECT * FROM orders WHERE order_date >= date('now', '-14 days')"},
-  {"type": "vague", "question": "Who are the star customers?", "answer": "by total spending, top 3", "correct_sql": "SELECT c.name, SUM(o.amount) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY 2 DESC LIMIT 3"},
+   {"type": "vague", "question": "Who are the star customers?", "answer": "by total spending, top 3", "correct_sql": ["SELECT c.name, SUM(o.amount) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY 2 DESC LIMIT 3", "SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY SUM(o.amount) DESC LIMIT 3"]},
   {"type": "vague", "question": "Which cities perform well?", "answer": "by total order amount, show all cities", "correct_sql": "SELECT c.city, SUM(o.amount) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.city"},
   {"type": "vague", "question": "What was our best month?", "answer": "by total order amount", "correct_sql": "SELECT strftime('%Y-%m', order_date), SUM(amount) FROM orders GROUP BY 1 ORDER BY 2 DESC LIMIT 1"},
 

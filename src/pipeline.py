@@ -29,13 +29,33 @@ def missing_mentioned_tables(question, sql, schema_dict):
         if (table in words or table + "s" in words) and table not in used
     ]
 
+def mentioned_columns(question, schema_dict):
+    """Columns the question names directly (like 'email'), so the data may exist."""
+    generic = {"id", "name", "total", "title", "date"}
+    words = set(re.findall(r"[a-z]+", question.lower()))
+    return [
+        f"{table}.{col}"
+        for table, cols in schema_dict.items()
+        for col in cols
+        if col in words and col not in generic
+    ]
+
 def answer_question(question, skip_clarify=False, db_path=None):
     schema_text = get_schema(db_path=db_path)
     schema_dict = get_schema_dict(db_path=db_path)
 
     sql = generate_sql(question, schema_text)
-    if sql == "UNANSWERABLE" and not mentions_schema(question, schema_dict):
-        return {"status": "unanswerable", "sql": sql}
+    if sql == "UNANSWERABLE":
+        columns = mentioned_columns(question, schema_dict)
+        if columns:
+            # the question names a real column, so don't give up: try again with a hint
+            sql = generate_sql(
+                question, schema_text, bad_sql="UNANSWERABLE",
+                error="The schema does contain: " + ", ".join(columns)
+                      + ". Write a SELECT query that uses them.",
+            )
+        elif not mentions_schema(question, schema_dict):
+            return {"status": "unanswerable", "sql": sql}
 
     if not skip_clarify:
         check = check_question(question, schema_text)
@@ -49,10 +69,18 @@ def answer_question(question, skip_clarify=False, db_path=None):
 
         ok, result = validate(sql, schema_dict)
         if ok:
-            df, error = run_query(result, db_path=db_path)
-            if error is None:
-                return {"status": "success", "sql": result, "table": df}
-            sql, problem = result, error
+            missing = missing_mentioned_tables(question, result, schema_dict)
+            if missing and attempt < MAX_RETRIES:
+                sql = result
+                problem = (
+                    "The question mentions " + ", ".join(missing) +
+                    " but your SQL does not use those tables. Rewrite it using them."
+                )
+            else:
+                df, error = run_query(result, db_path=db_path)
+                if error is None:
+                    return {"status": "success", "sql": result, "table": df}
+                sql, problem = result, error
         else:
             problem = result
 
