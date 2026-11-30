@@ -14,11 +14,14 @@ def clean_sql(text):
     return text.split(";")[0].strip()
 
 
-def generate_sql(question, schema, bad_sql=None, error=None):
+def generate_sql(question, schema, bad_sql=None, error=None, hint=None):
     system = SQL_SYSTEM_PROMPT.format(
         today=date.today().isoformat(), schema=schema
     )
     user = f"Question: {question}"
+    if hint:  # tell the model the data exists
+        user += (f"\n\nImportant: {hint} "
+                 "Do not reply UNANSWERABLE. Write the SELECT query.")
     if bad_sql and error:  # retry mode: show the AI its own mistake
         user += (
             f"\n\nYour previous SQL was:\n{bad_sql}\n"

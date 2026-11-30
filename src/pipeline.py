@@ -1,12 +1,15 @@
 import re
+
+import sqlglot
+from sqlglot import exp
+
 from src.clarifier import check_question
 from src.database import get_schema, get_schema_dict, run_query
 from src.sql_generator import generate_sql
 from src.validator import validate
-import sqlglot
-from sqlglot import exp
 
 MAX_RETRIES = 2
+
 
 def mentions_schema(question, schema_dict):
     """True if the question uses a real table or column name (singular or plural)."""
@@ -15,6 +18,20 @@ def mentions_schema(question, schema_dict):
         names |= cols
     words = set(re.findall(r"[a-z_]+", question.lower()))
     return any(w in names or w + "s" in names for w in words)
+
+
+def mentioned_columns(question, schema_dict):
+    """Columns the question names directly (like 'email'), best matches first."""
+    generic = {"id", "name", "total", "title", "date"}
+    words = set(re.findall(r"[a-z]+", question.lower()))
+    hits = []
+    for table, cols in schema_dict.items():
+        table_named = table in words or table + "s" in words
+        for col in cols:
+            if col in words and col not in generic:
+                hits.append((not table_named, f"{table}.{col}"))
+    return [name for _, name in sorted(hits)]
+
 
 def missing_mentioned_tables(question, sql, schema_dict):
     """Tables named in the question that the SQL never uses."""
@@ -29,39 +46,31 @@ def missing_mentioned_tables(question, sql, schema_dict):
         if (table in words or table + "s" in words) and table not in used
     ]
 
-def mentioned_columns(question, schema_dict):
-    """Columns the question names directly (like 'email'), so the data may exist."""
-    generic = {"id", "name", "total", "title", "date"}
-    words = set(re.findall(r"[a-z]+", question.lower()))
-    return [
-        f"{table}.{col}"
-        for table, cols in schema_dict.items()
-        for col in cols
-        if col in words and col not in generic
-    ]
 
 def answer_question(question, skip_clarify=False, db_path=None):
     schema_text = get_schema(db_path=db_path)
     schema_dict = get_schema_dict(db_path=db_path)
 
+    # 1. Draft the SQL. If the model says "unanswerable", double-check first.
     sql = generate_sql(question, schema_text)
     if sql == "UNANSWERABLE":
         columns = mentioned_columns(question, schema_dict)
         if columns:
-            # the question names a real column, so don't give up: try again with a hint
+            # the question names a real column: try again and say it exists
             sql = generate_sql(
-                question, schema_text, bad_sql="UNANSWERABLE",
-                error="The schema does contain: " + ", ".join(columns)
-                      + ". Write a SELECT query that uses them.",
+                question, schema_text,
+                hint="The database does contain " + ", ".join(columns[:3]) + ".",
             )
         elif not mentions_schema(question, schema_dict):
             return {"status": "unanswerable", "sql": sql}
 
+    # 2. Check whether the question is too vague.
     if not skip_clarify:
         check = check_question(question, schema_text)
         if check["needs_clarification"]:
             return {"status": "clarify", "message": check["question"]}
 
+    # 3. Validate, run, and retry if needed.
     problem = ""
     for attempt in range(MAX_RETRIES + 1):
         if sql == "UNANSWERABLE":
@@ -87,4 +96,9 @@ def answer_question(question, skip_clarify=False, db_path=None):
         if attempt < MAX_RETRIES:
             sql = generate_sql(question, schema_text, bad_sql=sql, error=problem)
 
+    # 4. Still failing: if the model kept using tables or columns that don't exist,
+    #    the data probably isn't in the database.
+    missing_data = ("does not exist", "no such column", "no such table")
+    if any(phrase in problem for phrase in missing_data):
+        return {"status": "unanswerable", "sql": sql}
     return {"status": "error", "sql": sql, "message": problem}

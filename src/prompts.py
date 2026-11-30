@@ -39,10 +39,10 @@ SQL: SELECT * FROM orders WHERE amount > (SELECT AVG(amount) FROM orders)
 Question: What share of orders come from Pune customers?
 SQL: SELECT ROUND(100.0 * SUM(CASE WHEN c.city = 'Pune' THEN 1 ELSE 0 END) / COUNT(*), 2) AS percentage FROM orders o JOIN customers c ON c.id = o.customer_id
 
-Question: What is the phone number of customer 5?
+Question: Which items are marked as organic?
 SQL: UNANSWERABLE
 
-Question: Show the address of each customer
+Question: What is the shoe size of each person?
 SQL: UNANSWERABLE
 """
 
